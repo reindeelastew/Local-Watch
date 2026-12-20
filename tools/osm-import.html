@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Local-Watch 地図データ取り込み</title>
+<style>
+*{box-sizing:border-box}body{font-family:system-ui,sans-serif;max-width:760px;margin:36px auto;padding:0 18px;line-height:1.7;color:#202a30;background:#f4f5f3}
+main{background:white;border:1px solid #d8dedb;border-radius:14px;padding:24px}
+h1{font-size:1.5rem}button{padding:12px 18px;border:0;border-radius:8px;background:#285c70;color:white;font-weight:700;cursor:pointer}
+input{display:block;margin:16px 0;width:100%}.muted{color:#65736e;font-size:.92rem}#status{margin-top:16px;padding:12px;background:#eef3f0;border-radius:8px;white-space:pre-wrap}
+a{color:#17627a}
+</style>
+</head>
+<body><main>
+<h1>Local-Watch 地図データ取り込み</h1>
+<p>Overpass Turboから書き出したGeoJSONを読み込み、ゲーム用の道路データと建物データに分割します。</p>
+<label for="file"><strong>GeoJSONファイルを選択</strong></label>
+<input id="file" type="file" accept=".json,.geojson,application/geo+json,application/json">
+<button id="split">道路・建物データを分割</button>
+<div id="status" role="status">GeoJSONファイルを選択してください。</div>
+<p class="muted">このツールはブラウザ内で処理します。ファイルを外部サーバーへ送信しません。</p>
+<p class="muted">OpenStreetMapのデータを使う場合は、ゲーム内で出典表示を行い、ODbLの条件を確認してください。</p>
+<p><a href="../index.html">Local-Watchへ戻る</a></p>
+</main>
+<script>
+const input=document.getElementById('file'),status=document.getElementById('status');
+function download(name,data){
+ const blob=new Blob([JSON.stringify(data)],{type:'application/geo+json'});
+ const url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+document.getElementById('split').addEventListener('click',async()=>{
+ const file=input.files[0];if(!file){status.textContent='先にGeoJSONファイルを選択してください。';return;}
+ try{
+  const data=JSON.parse(await file.text());
+  if(data.type!=='FeatureCollection'||!Array.isArray(data.features))throw new Error('FeatureCollection形式のGeoJSONではありません。');
+  const roads=data.features.filter(f=>f.properties?.highway&&['LineString','MultiLineString'].includes(f.geometry?.type));
+  const buildings=data.features.filter(f=>f.properties?.building&&['Polygon','MultiPolygon'].includes(f.geometry?.type));
+  if(!roads.length||!buildings.length)throw new Error('道路または建物が見つかりません。Overpass Turboで highway と building の両方を取得してください。');
+  const base={type:'FeatureCollection',generator:'Local-Watch OSM importer',copyright:data.copyright||'© OpenStreetMap contributors',timestamp:data.timestamp||new Date().toISOString()};
+  download('roads.geojson',{...base,features:roads});
+  setTimeout(()=>download('buildings.geojson',{...base,features:buildings}),350);
+  status.textContent='分割しました。\n道路: '+roads.length+'件\n建物: '+buildings.length+'件\n\nダウンロードされた2ファイルをLocal-Watchリポジトリの data/ フォルダへ配置してください。';
+ }catch(e){status.textContent='エラー: '+e.message;}
+});
+</script>
+</body></html>
