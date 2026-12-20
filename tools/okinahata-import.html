@@ -7,7 +7,7 @@
 <style>
 *{box-sizing:border-box}body{font-family:system-ui,sans-serif;max-width:780px;margin:28px auto;padding:0 16px;line-height:1.7;color:#202a30;background:#f1f4f2}
 main{background:white;border:1px solid #d8dedb;border-radius:16px;padding:22px}h1{font-size:1.45rem}button,.download{display:inline-block;padding:12px 16px;border:0;border-radius:9px;background:#285c70;color:white;font-weight:700;text-decoration:none;cursor:pointer;margin:4px 4px 4px 0}
-button:disabled{opacity:.55;cursor:wait}.muted{color:#65736e;font-size:.92rem}#status{margin-top:14px;padding:12px;background:#eef3f0;border-radius:8px;white-space:pre-wrap}#files{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+button:disabled{opacity:.55;cursor:wait}.muted{color:#65736e;font-size:.92rem}#status{margin-top:14px;padding:12px;background:#eef3f0;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}#files{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 </style>
 </head>
 <body><main>
@@ -15,11 +15,11 @@ button:disabled{opacity:.55;cursor:wait}.muted{color:#65736e;font-size:.92rem}#s
 <p>沖端地区の道路・建物・水路をOpenStreetMapから取得し、ゲームに読み込めるGeoJSONに変換します。</p>
 <p><strong>対象範囲：</strong>沖端周辺 約1.1km × 1.3km（初期マップ用）</p>
 <button id="fetch">沖端の地図データを取得</button>
-<div id="status" role="status">ボタンを押すと地図データを取得します。データ量によっては少し時間がかかります。</div>
+<div id="status" role="status">ボタンを押すと地図データを取得します。サーバーの混雑時は最大数十秒かかります。</div>
 <div id="files"></div>
 <hr>
 <p class="muted">取得後、下の3ファイルをダウンロードして、GitHubリポジトリの <code>data/</code> フォルダにアップロードしてください。道路・建物・水路を別々に保存します。</p>
-<p class="muted">地図データ © OpenStreetMap contributors（ODbL）。ゲーム内にも出典表示が必要です。取得先の混雑時は時間をおいて再試行してください。</p>
+<p class="muted">地図データ © OpenStreetMap contributors（ODbL）。ゲーム内にも出典表示が必要です。</p>
 <p><a href="../index.html">Local-Watchへ戻る</a></p>
 </main>
 <script>
@@ -42,16 +42,41 @@ function makeDownloads(groups){
   files.append(a);
  }
 }
+async function requestOverpass(query){
+ const endpoints=[
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter'
+ ];
+ const failures=[];
+ for(const endpoint of endpoints){
+  for(const method of ['POST','GET']){
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),35000);
+   try{
+    status.textContent='地図サーバーに接続中…\n'+endpoint.replace('https://','')+'（'+method+'）';
+    const options=method==='POST'
+     ?{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','Accept':'application/json'},body:'data='+encodeURIComponent(query),signal:controller.signal}
+     :{method:'GET',headers:{'Accept':'application/json'},signal:controller.signal};
+    const url=method==='GET'?endpoint+'?data='+encodeURIComponent(query):endpoint;
+    const response=await fetch(url,options);
+    if(!response.ok){failures.push(endpoint+': HTTP '+response.status);continue;}
+    const body=await response.text();
+    let parsed;
+    try{parsed=JSON.parse(body);}catch(e){failures.push(endpoint+': JSONではない応答');continue;}
+    if(!parsed||!Array.isArray(parsed.elements))throw new Error('サーバー応答に elements がありません');
+    return parsed;
+   }catch(e){
+    failures.push(endpoint+': '+(e.name==='AbortError'?'タイムアウト':e.message||'通信エラー'));
+   }finally{clearTimeout(timer);}
+  }
+ }
+ throw new Error('3つの地図サーバーすべてに接続できませんでした。\n'+failures.join('\n')+'\n\nブラウザの通信制限、またはサーバー混雑の可能性があります。');
+}
 button.addEventListener('click',async()=>{
- button.disabled=true;files.replaceChildren();status.textContent='OpenStreetMapから沖端周辺のデータを取得中…';
+ button.disabled=true;files.replaceChildren();status.textContent='沖端周辺の地図データを取得しています…';
  const query='[out:json][timeout:60];(way["highway"]('+bbox+');way["building"]('+bbox+');way["waterway"]('+bbox+');way["natural"="water"]('+bbox+'););out geom;';
  try{
-  let response;
-  for(const endpoint of ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter']){
-   try{response=await fetch(endpoint+'?data='+encodeURIComponent(query));if(response.ok)break;}catch(e){}
-  }
-  if(!response||!response.ok)throw new Error('地図サーバーに接続できませんでした。時間をおいて再試行してください。');
-  const osm=await response.json(),groups={ 'roads.geojson':[], 'buildings.geojson':[], 'water.geojson':[] };
+  const osm=await requestOverpass(query),groups={ 'roads.geojson':[], 'buildings.geojson':[], 'water.geojson':[] };
   for(const el of osm.elements||[]){
    if(el.type!=='way'||!Array.isArray(el.geometry))continue;
    const tags=el.tags||{},nodes=el.geometry;
@@ -74,10 +99,10 @@ button.addEventListener('click',async()=>{
    }
   }
   const counts=Object.entries(groups).map(([n,a])=>n+': '+a.length+'件');
-  if(!groups['roads.geojson'].length||!groups['buildings.geojson'].length)throw new Error('道路または建物が見つかりませんでした。取得範囲やサーバーの応答を確認してください。');
+  if(!groups['roads.geojson'].length||!groups['buildings.geojson'].length)throw new Error('サーバーには接続できましたが、道路または建物が0件でした。対象範囲を再確認します。');
   makeDownloads(groups);
-  status.textContent='取得できました！\n'+counts.join('\n')+'\n\n下の3つのボタンから個別にダウンロードできます。';
- }catch(e){status.textContent='取得エラー：'+e.message;}
+  status.textContent='取得できました！\n'+counts.join('\n')+'\n\n下の3つのボタンから個別にダウンロードできます。水路が0件でも道路・建物は利用できます。';
+ }catch(e){status.textContent='取得エラー：\n'+e.message+'\n\nこの画面に表示されたエラー全文を送ってくれれば、原因を特定できるよ。';}
  finally{button.disabled=false;}
 });
 </script></body></html>
