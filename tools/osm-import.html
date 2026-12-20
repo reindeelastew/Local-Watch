@@ -3,46 +3,81 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Local-Watch 地図データ取り込み</title>
+<title>Local-Watch 柳川・沖端マップ取得</title>
 <style>
-*{box-sizing:border-box}body{font-family:system-ui,sans-serif;max-width:760px;margin:36px auto;padding:0 18px;line-height:1.7;color:#202a30;background:#f4f5f3}
-main{background:white;border:1px solid #d8dedb;border-radius:14px;padding:24px}
-h1{font-size:1.5rem}button{padding:12px 18px;border:0;border-radius:8px;background:#285c70;color:white;font-weight:700;cursor:pointer}
-input{display:block;margin:16px 0;width:100%}.muted{color:#65736e;font-size:.92rem}#status{margin-top:16px;padding:12px;background:#eef3f0;border-radius:8px;white-space:pre-wrap}
-a{color:#17627a}
+*{box-sizing:border-box}body{font-family:system-ui,sans-serif;max-width:780px;margin:28px auto;padding:0 16px;line-height:1.7;color:#202a30;background:#f1f4f2}
+main{background:white;border:1px solid #d8dedb;border-radius:16px;padding:22px}h1{font-size:1.45rem}button,.download{display:inline-block;padding:12px 16px;border:0;border-radius:9px;background:#285c70;color:white;font-weight:700;text-decoration:none;cursor:pointer;margin:4px 4px 4px 0}
+button:disabled{opacity:.55;cursor:wait}.muted{color:#65736e;font-size:.92rem}#status{margin-top:14px;padding:12px;background:#eef3f0;border-radius:8px;white-space:pre-wrap}#files{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 </style>
 </head>
 <body><main>
-<h1>Local-Watch 地図データ取り込み</h1>
-<p>Overpass Turboから書き出したGeoJSONを読み込み、ゲーム用の道路データと建物データに分割します。</p>
-<label for="file"><strong>GeoJSONファイルを選択</strong></label>
-<input id="file" type="file" accept=".json,.geojson,application/geo+json,application/json">
-<button id="split">道路・建物データを分割</button>
-<div id="status" role="status">GeoJSONファイルを選択してください。</div>
-<p class="muted">このツールはブラウザ内で処理します。ファイルを外部サーバーへ送信しません。</p>
-<p class="muted">OpenStreetMapのデータを使う場合は、ゲーム内で出典表示を行い、ODbLの条件を確認してください。</p>
+<h1>Local-Watch｜柳川市・沖端マップ</h1>
+<p>沖端地区の道路・建物・水路をOpenStreetMapから取得し、ゲームに読み込めるGeoJSONに変換します。</p>
+<p><strong>対象範囲：</strong>沖端周辺 約1.1km × 1.3km（初期マップ用）</p>
+<button id="fetch">沖端の地図データを取得</button>
+<div id="status" role="status">ボタンを押すと地図データを取得します。データ量によっては少し時間がかかります。</div>
+<div id="files"></div>
+<hr>
+<p class="muted">取得後、下の3ファイルをダウンロードして、GitHubリポジトリの <code>data/</code> フォルダにアップロードしてください。道路・建物・水路を別々に保存します。</p>
+<p class="muted">地図データ © OpenStreetMap contributors（ODbL）。ゲーム内にも出典表示が必要です。取得先の混雑時は時間をおいて再試行してください。</p>
 <p><a href="../index.html">Local-Watchへ戻る</a></p>
 </main>
 <script>
-const input=document.getElementById('file'),status=document.getElementById('status');
-function download(name,data){
- const blob=new Blob([JSON.stringify(data)],{type:'application/geo+json'});
- const url=URL.createObjectURL(blob),a=document.createElement('a');
- a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+const bbox='33.158,130.395,33.169,130.407';
+const status=document.getElementById('status'),files=document.getElementById('files'),button=document.getElementById('fetch');
+function feature(geometry,tags){return {type:'Feature',properties:tags||{},geometry};}
+function polygonCoords(nodes){
+ if(nodes.length<4)return null;
+ const first=nodes[0],last=nodes[nodes.length-1];
+ if(first.lon!==last.lon||first.lat!==last.lat)return null;
+ return [nodes.map(n=>[n.lon,n.lat])];
 }
-document.getElementById('split').addEventListener('click',async()=>{
- const file=input.files[0];if(!file){status.textContent='先にGeoJSONファイルを選択してください。';return;}
+function makeDownloads(groups){
+ files.replaceChildren();
+ for(const [name,features] of Object.entries(groups)){
+  const data={type:'FeatureCollection',name,generator:'Local-Watch Okinhata importer',copyright:'© OpenStreetMap contributors',features};
+  const blob=new Blob([JSON.stringify(data)],{type:'application/geo+json'});
+  const url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.className='download';a.href=url;a.download=name;a.textContent=name+' をダウンロード';
+  files.append(a);
+ }
+}
+button.addEventListener('click',async()=>{
+ button.disabled=true;files.replaceChildren();status.textContent='OpenStreetMapから沖端周辺のデータを取得中…';
+ const query='[out:json][timeout:60];(way["highway"]('+bbox+');way["building"]('+bbox+');way["waterway"]('+bbox+');way["natural"="water"]('+bbox+'););out geom;';
  try{
-  const data=JSON.parse(await file.text());
-  if(data.type!=='FeatureCollection'||!Array.isArray(data.features))throw new Error('FeatureCollection形式のGeoJSONではありません。');
-  const roads=data.features.filter(f=>f.properties?.highway&&['LineString','MultiLineString'].includes(f.geometry?.type));
-  const buildings=data.features.filter(f=>f.properties?.building&&['Polygon','MultiPolygon'].includes(f.geometry?.type));
-  if(!roads.length||!buildings.length)throw new Error('道路または建物が見つかりません。Overpass Turboで highway と building の両方を取得してください。');
-  const base={type:'FeatureCollection',generator:'Local-Watch OSM importer',copyright:data.copyright||'© OpenStreetMap contributors',timestamp:data.timestamp||new Date().toISOString()};
-  download('roads.geojson',{...base,features:roads});
-  setTimeout(()=>download('buildings.geojson',{...base,features:buildings}),350);
-  status.textContent='分割しました。\n道路: '+roads.length+'件\n建物: '+buildings.length+'件\n\nダウンロードされた2ファイルをLocal-Watchリポジトリの data/ フォルダへ配置してください。';
- }catch(e){status.textContent='エラー: '+e.message;}
+  let response;
+  for(const endpoint of ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter']){
+   try{response=await fetch(endpoint+'?data='+encodeURIComponent(query));if(response.ok)break;}catch(e){}
+  }
+  if(!response||!response.ok)throw new Error('地図サーバーに接続できませんでした。時間をおいて再試行してください。');
+  const osm=await response.json(),groups={ 'roads.geojson':[], 'buildings.geojson':[], 'water.geojson':[] };
+  for(const el of osm.elements||[]){
+   if(el.type!=='way'||!Array.isArray(el.geometry))continue;
+   const tags=el.tags||{},nodes=el.geometry;
+   if(tags.highway){
+    const coords=nodes.map(n=>[n.lon,n.lat]);
+    if(coords.length>1)groups['roads.geojson'].push(feature({type:'LineString',coordinates:coords},tags));
+   }
+   if(tags.building){
+    const coords=polygonCoords(nodes);
+    if(coords)groups['buildings.geojson'].push(feature({type:'Polygon',coordinates:coords},tags));
+   }
+   if(tags.waterway||tags.natural==='water'){
+    if(tags.natural==='water'){
+     const coords=polygonCoords(nodes);
+     if(coords)groups['water.geojson'].push(feature({type:'Polygon',coordinates:coords},tags));
+    }else{
+     const coords=nodes.map(n=>[n.lon,n.lat]);
+     if(coords.length>1)groups['water.geojson'].push(feature({type:'LineString',coordinates:coords},tags));
+    }
+   }
+  }
+  const counts=Object.entries(groups).map(([n,a])=>n+': '+a.length+'件');
+  if(!groups['roads.geojson'].length||!groups['buildings.geojson'].length)throw new Error('道路または建物が見つかりませんでした。取得範囲やサーバーの応答を確認してください。');
+  makeDownloads(groups);
+  status.textContent='取得できました！\n'+counts.join('\n')+'\n\n下の3つのボタンから個別にダウンロードできます。';
+ }catch(e){status.textContent='取得エラー：'+e.message;}
+ finally{button.disabled=false;}
 });
-</script>
-</body></html>
+</script></body></html>
