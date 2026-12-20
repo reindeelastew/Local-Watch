@@ -108,9 +108,7 @@ for(const bx of blockCenters)for(const bz of blockCenters){
   if(reservedLot(x,z))continue;
   const w=5.8+Math.random()*1.2,d=6.2+Math.random()*1.2,h=5.8+Math.random()*2.2;
   building(x,z,w,d,h,palette[Math.floor(Math.random()*palette.length)]);
-  // 敷地の塀と門。建物の外周ではなく、敷地の道路側に置く。
-  box(x,.48,z+d/2+4.25,w+1,.9,.18,material(0xaaa69a));
-  box(x,.12,z+d/2+4.25,1.35,.24,.24,material(0x665d50));
+  // 建物同士の間隔を確保し、敷地の余白を庭として残す。
  }
 }
 // 商店街の店舗は住居より低く、看板と大きな店先窓を付ける。
@@ -156,15 +154,20 @@ function spot(x,z,name,desc){
  const marker=new THREE.Mesh(new THREE.SphereGeometry(.34,12,12),material(0xf3d06d));
  marker.position.set(x,1,z);scene.add(marker);spots.push({x,z,name,desc,marker,found:false});
 }
-spot(-15,-15,'商店街','昔ながらの商店が並ぶ商店街。');
-spot(15,15,'喫茶店','落ち着いた雰囲気の喫茶店。');
+spot(-15,-24,'商店街','昔ながらの商店が並ぶ商店街。');
+spot(15,24,'喫茶店','落ち着いた雰囲気の喫茶店。');
 spot(15,-45,'中央公園','緑豊かな公園。ベンチもある。');
 spot(-45,15,'住宅街','静かな住宅街。');
-spot(45,-45,'駅前広場','人々が行き交う街の玄関口。');
-spot(-45,-45,'神社','木々に囲まれた小さな神社。');
+spot(45,-38,'駅前広場','人々が行き交う街の玄関口。');
+spot(-45,-36,'神社','木々に囲まれた小さな神社。');
 box(-45,.15,-45,12,.3,10,material(0xb3a58a));
 box(-45,1.2,-45,7,2,5,material(0x9c4141));
 box(-45,2.5,-45,10,.3,6,material(0x49342b));
+buildings.push({x:-45,z:-45,w:12,d:10});
+// 小さな駅舎と駅前広場
+building(45,-45,11,8,5.5,0xd8d0bd);
+box(45,5.9,-45,13,.22,10,material(0x4c5960));
+box(45,.08,-38,17,.16,8,material(0xb5b1a6));
 
 // Residents
 const npcs=[];
