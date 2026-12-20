@@ -1,50 +1,31 @@
 # Local-Watch 地図データ
 
-このフォルダには、実在する道路・建物をゲーム内へ取り込むGeoJSONを置きます。
+## 第1マップ：福岡県柳川市・沖端地区
 
-## 必要なファイル
+初期マップの対象は沖端周辺です。道路・建物・水路をOpenStreetMapから取得してゲーム内に読み込みます。
 
-- `roads.geojson` — 道路のLineString / MultiLineString
-- `buildings.geojson` — 建物のPolygon / MultiPolygon
+### データの取得
 
-ファイルがまだ存在しない場合、ゲームは従来の仮想マップを表示します。
+1. [沖端マップ取得ツール](../tools/okinahata-import.html)を開く。
+2. 「沖端の地図データを取得」を押す。
+3. 取得後、表示される3つのボタンからファイルを個別にダウンロードする。
+4. `roads.geojson`、`buildings.geojson`、`water.geojson` をこの `data/` フォルダにアップロードする。
+5. GitHub Pagesのゲームを再読み込みする。
 
-## 作成手順
+取得範囲は初期マップ向けの約1.1km × 1.3kmです。Overpassサーバーの混雑やアクセス制限で取得できない場合は、少し時間をおいて再試行してください。
 
-1. [Overpass Turbo](https://overpass-turbo.eu/)を開き、地図上で小さな範囲（最初は一辺300〜500m程度）を選択します。
-2. 次のクエリを実行します。
+## 読み込み仕様
 
-```overpass
-[out:json][timeout:25];
-(
-  way["highway"]({{bbox}});
-  way["building"]({{bbox}});
-  relation["building"]({{bbox}});
-);
-out geom;
-```
+- 道路：`highway` タグから道路幅を概算。橋（`bridge`）は水路より少し高く描画。
+- 建物：建物の輪郭を3D押し出し。高さは `height` または `building:levels` を優先。
+- 水路：`waterway` の線と `natural=water` の水面ポリゴンを描画。
+- 建物の輪郭は簡易的なプレイヤー衝突判定にも使用。
 
-3. ExportからGeoJSONを書き出します。
-4. [Local-Watch GeoJSON取り込みツール](../tools/osm-import.html)を開き、書き出したファイルを選択して「道路・建物データを分割」を押します。
-5. ダウンロードされた `roads.geojson` と `buildings.geojson` を、この `data/` フォルダにアップロードします。
-6. GitHub Pagesを再読み込みします。
+現時点では、建物内部・細かな屋根形状・看板などは今後の景観追加で作り込む予定です。OSMの建物データがない場所は空き地として表示される場合があります。
 
-## 現在の変換仕様
+## ライセンス
 
-- 緯度・経度をゲーム内のメートル単位のローカル座標へ変換します。
-- 道路の種類（`highway`）から幅を概算します。
-- 建物の輪郭を押し出して3D建物にします。
-- `height` または `building:levels` があれば高さに反映します。
-- 建物の輪郭を使ってプレイヤーの簡易衝突判定を行います。
-- ミニマップは読み込んだ道路形状に合わせます。
+OpenStreetMapデータはOpen Database License (ODbL) の下で提供されています。公開するゲームでは出典として「Map data © OpenStreetMap contributors」を表示し、ライセンス条件を確認してください。
 
-現段階では建物の屋根・窓・玄関・植栽などの細部は仮想マップ側ほど作り込まれていません。次の開発段階で、建物用途や道路幅に応じた日本風の景観を追加します。
-
-## データの範囲とライセンス
-
-最初は小さな範囲で試してください。広すぎる範囲はデータ量が増え、ブラウザの描画負荷も大きくなります。
-
-OpenStreetMapのデータはOpen Database License (ODbL)の下で提供されています。公開するゲームでは、出典として「Map data © OpenStreetMap contributors」を表示し、ライセンス条件を確認してください。
-
-- [OpenStreetMap著作権・ライセンス](https://www.openstreetmap.org/copyright)
-- [Overpass Turbo GeoJSON形式](https://wiki.openstreetmap.org/wiki/Overpass_turbo/GeoJSON)
+- https://www.openstreetmap.org/copyright
+- https://overpass-turbo.eu/
