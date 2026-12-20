@@ -103,7 +103,7 @@ function reservedLot(x,z){
  return reserved.some(p=>Math.hypot(x-p.x,z-p.z)<p.r);
 }
 for(const bx of blockCenters)for(const bz of blockCenters){
- for(const ox of [-6.4,6.4])for(const oz of [-6.4,6.4]){
+ for(const ox of [-4.2,4.2])for(const oz of [-4.2,4.2]){
   const x=bx+ox,z=bz+oz;
   if(reservedLot(x,z))continue;
   const w=5.8+Math.random()*1.2,d=6.2+Math.random()*1.2,h=5.8+Math.random()*2.2;
@@ -244,7 +244,12 @@ function animate(){
 
  const mc=document.getElementById('map').getContext('2d');
  mc.fillStyle='#78966d';mc.fillRect(0,0,260,260);
- mc.fillStyle='#555c60';mc.fillRect(0,118,260,24);mc.fillRect(118,0,24,260);
+ mc.fillStyle='#555c60';
+ for(const p of streets){
+  const px=130+p*1.25,roadWidth=(p===0?10:7.5)*1.25;
+  mc.fillRect(px-roadWidth/2,0,roadWidth,260);
+  mc.fillRect(0,px-roadWidth/2,260,roadWidth);
+ }
  for(const b of buildings){mc.fillStyle='#c8bba7';mc.fillRect(130+b.x*1.25-b.w*.625,130+b.z*1.25-b.d*.625,b.w*1.25,b.d*1.25)}
  mc.fillStyle='#f4d06d';
  for(const s of spots)if(!s.found){mc.beginPath();mc.arc(130+s.x*1.25,130+s.z*1.25,4,0,Math.PI*2);mc.fill()}
