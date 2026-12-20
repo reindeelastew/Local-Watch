@@ -18,7 +18,7 @@ canvas{display:block}#hud{position:fixed;top:14px;left:14px;color:white;pointer-
 </style>
 </head>
 <body>
-<div id="hud"><div class="panel"><div id="title">LOCAL WATCH</div><div id="info">住宅街 | 09:00</div></div><div class="panel" id="progress">発見した場所：0 / 6</div><div class="panel" id="mapStatus">地図データ：仮想マップ</div></div>
+<div id="hud"><div class="panel"><div id="title">LOCAL WATCH</div><div id="info">柳川市・沖端 | 09:00</div></div><div class="panel" id="progress">発見した場所：0 / 6</div><div class="panel" id="mapStatus">地図データ：仮想マップ</div></div>
 <canvas id="map" width="260" height="260"></canvas>
 <div id="attribution"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Map data © OpenStreetMap contributors · ODbL</a></div>
 <div id="message"><strong id="mt"></strong><span id="mb"></span></div>
@@ -224,9 +224,9 @@ function interact(){
 
 async function loadRealMap(){
  try{
-  const [rr,br]=await Promise.all([fetch('./data/roads.geojson'),fetch('./data/buildings.geojson')]);
+  const [rr,br,wr]=await Promise.all([fetch('./data/roads.geojson'),fetch('./data/buildings.geojson'),fetch('./data/water.geojson').catch(()=>null)]);
   if(!rr.ok||!br.ok)throw new Error('roads.geojson / buildings.geojson が未配置');
-  const roadsData=await rr.json(),buildingsData=await br.json();
+  const roadsData=await rr.json(),buildingsData=await br.json(),waterData=wr?.ok?await wr.json():{type:'FeatureCollection',features:[]};
   if(roadsData.type!=='FeatureCollection'||buildingsData.type!=='FeatureCollection')throw new Error('GeoJSON FeatureCollection が必要');
   const coords=[];
   const collect=v=>{
@@ -234,7 +234,7 @@ async function loadRealMap(){
    if(typeof v[0]==='number'&&typeof v[1]==='number'){coords.push(v);return;}
    v.forEach(collect);
   };
-  [...roadsData.features,...buildingsData.features].forEach(f=>collect(f.geometry?.coordinates));
+  [...roadsData.features,...buildingsData.features,...(waterData.features||[])].forEach(f=>collect(f.geometry?.coordinates));
   if(coords.length<4)throw new Error('地物が見つかりません');
   let minLon=Infinity,maxLon=-Infinity,minLat=Infinity,maxLat=-Infinity;
   for(const p of coords){minLon=Math.min(minLon,p[0]);maxLon=Math.max(maxLon,p[0]);minLat=Math.min(minLat,p[1]);maxLat=Math.max(maxLat,p[1]);}
@@ -271,9 +271,10 @@ async function loadRealMap(){
   for(const f of roadsData.features){
    const width=roadWidth(f.properties||{});
    for(const raw of lineList(f.geometry)){
-    const pts=raw.map(project);pts.forEach(touch);roadLines.push({pts,width});
+    const pts=raw.map(project);pts.forEach(touch);roadLines.push({pts,width,bridge:['yes','viaduct','movable'].includes(String((f.properties||{}).bridge||'').toLowerCase())});
    }
   }
+  const waterFeatures=(waterData.features||[]).map(f=>({geometry:f.geometry,tags:f.properties||{}}));
   const buildingFeatures=[];
   for(const f of buildingsData.features){
    const polys=polygonList(f.geometry);if(!polys.length||!polys[0][0]||polys[0][0].length<4)continue;
@@ -284,7 +285,19 @@ async function loadRealMap(){
   worldRoot.clear();buildings.length=0;spots.length=0;
   const groundW=bounds.maxX-bounds.minX+50,groundD=bounds.maxZ-bounds.minZ+50;
   box((bounds.minX+bounds.maxX)/2,-.38,(bounds.minZ+bounds.maxZ)/2,groundW,.5,groundD,material(0x78966d));
-  for(const r of roadLines){drawStrip(r.pts,r.width+1.1,sideMat,.012);drawStrip(r.pts,r.width,roadMat,.035);}
+  const waterMat=material(0x4f9eb4);waterMat.roughness=.38;
+  for(const item of waterFeatures){
+   const g=item.geometry,t=item.tags;
+   if(g?.type==='LineString'||g?.type==='MultiLineString'){
+    const lines=g.type==='LineString'?[g.coordinates]:g.coordinates;
+    let w=parseFloat(t.width);if(!Number.isFinite(w))w=t.waterway==='river'?8:t.waterway==='canal'?5:t.waterway==='stream'?2:3;
+    for(const raw of lines){const pts=raw.map(project);pts.forEach(touch);drawStrip(pts,Math.max(1.2,Math.min(w,22)),waterMat,.018);}
+   }else if(g?.type==='Polygon'||g?.type==='MultiPolygon'){
+    const polys=g.type==='Polygon'?[g.coordinates]:g.coordinates;
+    for(const poly of polys){if(!poly[0]||poly[0].length<4)continue;const sh=new THREE.Shape();poly[0].map(project).forEach((p,i)=>i?sh.lineTo(p[0],-p[1]):sh.moveTo(p[0],-p[1]));sh.closePath();for(const ring of poly.slice(1)){const hp=ring.map(project),hole=new THREE.Path();hp.forEach((p,i)=>i?hole.lineTo(p[0],-p[1]):hole.moveTo(p[0],-p[1]));hole.closePath();sh.holes.push(hole);}const wm=new THREE.Mesh(new THREE.ShapeGeometry(sh),waterMat);wm.rotation.x=-Math.PI/2;wm.position.y=.02;worldRoot.add(wm);}
+   }
+  }
+  for(const r of roadLines){const y=r.bridge?.28:.035;drawStrip(r.pts,r.width+1.1,sideMat,r.bridge?.25:.012);drawStrip(r.pts,r.width,roadMat,y);}
   for(const item of buildingFeatures){
    const shape=new THREE.Shape();
    item.outer.forEach((p,i)=>i?shape.lineTo(p[0],-p[1]):shape.moveTo(p[0],-p[1]));shape.closePath();
@@ -307,7 +320,7 @@ async function loadRealMap(){
   for(const p of points){const d=p[0]*p[0]+p[1]*p[1];if(d<best){best=d;spawn=p;}}
   player.position.set(spawn[0],0,spawn[1]);
   npcs.forEach((n,i)=>{const p=points[(i*37)%points.length];n.position.set(p[0]+(i%2?1:-1),0,p[1]+(i%3?1:-1));});
-  document.getElementById('mapStatus').textContent='地図データ：実在の道路・建物';
+  document.getElementById('mapStatus').textContent='柳川・沖端：道路／建物／水路';
   document.getElementById('attribution').style.display='block';
   document.getElementById('progress').textContent='地図データ読み込み完了';
   console.info('Local-Watch OSM map loaded',roadLines.length,'roads',buildingFeatures.length,'buildings');
@@ -353,7 +366,7 @@ function animate(){
  for(let i=0;i<npcs.length;i++)npcs[i].rotation.y+=Math.sin(clock.elapsedTime+i)*dt*.2;
 
  const mins=(9*60+clock.elapsedTime*2)%1440;
- document.getElementById('info').textContent='住宅街 | '+String(Math.floor(mins/60)).padStart(2,'0')+':'+String(Math.floor(mins%60)).padStart(2,'0');
+ document.getElementById('info').textContent='柳川市・沖端 | '+String(Math.floor(mins/60)).padStart(2,'0')+':'+String(Math.floor(mins%60)).padStart(2,'0');
 
  const mc=document.getElementById('map').getContext('2d');
  mc.fillStyle='#78966d';mc.fillRect(0,0,260,260);
