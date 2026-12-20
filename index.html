@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Local Watch</title>
+<style>
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#9bc9dc;font-family:system-ui,sans-serif}
+canvas{display:block}#hud{position:fixed;top:14px;left:14px;color:white;pointer-events:none}
+.panel{background:#172a30dd;padding:11px 15px;border-radius:10px;margin-bottom:8px}
+#title{font-weight:800;letter-spacing:2px;font-size:20px}#info{font-size:12px;margin-top:4px}
+#help{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#172a30dd;color:white;padding:11px 17px;border-radius:10px;font-size:13px;white-space:nowrap}
+#message{display:none;position:fixed;bottom:68px;left:50%;transform:translateX(-50%);background:#172a30ee;color:white;padding:15px 22px;border-radius:12px;text-align:center;min-width:240px}
+#message strong{display:block;color:#f4d47b;margin-bottom:5px}
+#map{position:fixed;right:14px;top:14px;width:130px;height:130px;border:2px solid #ffffffaa;border-radius:10px;background:#172a30aa}
+</style>
+</head>
+<body>
+<div id="hud"><div class="panel"><div id="title">LOCAL WATCH</div><div id="info">住宅街 | 09:00</div></div><div class="panel" id="progress">発見した場所：0 / 6</div></div>
+<canvas id="map" width="260" height="260"></canvas>
+<div id="message"><strong id="mt"></strong><span id="mb"></span></div>
+<div id="help">W：前進　S：後退　A/D：左右　Shift：走る　E：調べる</div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x9bc9dc);
+scene.fog=new THREE.Fog(0x9bc9dc,45,145);
+const camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.1,300);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff,0x64745c,2));
+const sun=new THREE.DirectionalLight(0xfff0d5,2.1);
+sun.position.set(-35,65,35);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);scene.add(sun);
+
+const material=c=>new THREE.MeshStandardMaterial({color:c,roughness:.9});
+function box(x,y,z,w,h,d,m){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;scene.add(o);return o}
+function cylinder(x,y,z,r,h,m){const o=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,10),m);o.position.set(x,y,z);o.castShadow=true;scene.add(o);return o}
+const ground=material(0x78966d),road=material(0x555c60),walk=material(0xbab6a9);
+box(0,-.35,0,180,.5,180,ground);
+box(0,-.02,0,180,.12,14,road);box(0,-.02,0,14,.12,180,road);
+for(const s of [-1,1]){box(0,.03,s*8.8,180,.18,2.5,walk);box(s*8.8,.03,0,2.5,.18,180,walk)}
+const line=material(0xe5dfc7);
+for(let i=-85;i<85;i+=10){box(i,.05,0,3,.025,.13,line);box(0,.05,i,.13,.025,3,line)}
+
+const buildings=[];
+const palette=[0xe4d8c2,0xc9b8a1,0xd5dcd7,0xe1c7ad,0xc0cbc6,0xe9dfcf];
+function building(x,z,w,d,h,color){
+ box(x,h/2,z,w,h,d,material(color));
+ box(x,h+.08,z,w+.25,.16,d+.25,material(0x57534d));
+ buildings.push({x,z,w,d});
+ const glass=material(0x83b5c2);
+ for(let yy=1.25;yy<h-.4;yy+=1.7){
+  for(let xx=-w/2+1;xx<w/2-.6;xx+=2.2)box(x+xx,yy,z-d/2-.07,.9,.85,.08,glass);
+  for(let zz=-d/2+1;zz<d/2-.6;zz+=2.2)box(x-w/2-.07,yy,z+zz,.08,.85,.9,glass);
+ }
+ box(x,1,z-d/2-.1,1.25,2,.12,material(0x67503c));
+}
+for(let x=-65;x<=65;x+=25)for(let z=-65;z<=65;z+=25){
+ if(Math.abs(x)<18&&Math.abs(z)<18)continue;
+ if(Math.random()<.16)continue;
+ building(x,z,11+Math.random()*4,11+Math.random()*4,7+Math.random()*10,palette[Math.floor(Math.random()*palette.length)]);
+}
+// small storefronts
+building(-28,-24,14,11,8,0xe8d3ad);
+building(29,25,13,12,10,0xd8d0bd);
+
+// Park with trees
+box(26,.12,-27,17,.25,17,material(0x57915e));
+for(let i=0;i<12;i++){
+ const x=19+Math.random()*14,z=-34+Math.random()*14;
+ cylinder(x,1,z,.22,2,material(0x76543b));
+ const crown=new THREE.Mesh(new THREE.SphereGeometry(1.5,9,8),material(0x367447));
+ crown.position.set(x,3,z);crown.castShadow=true;scene.add(crown);
+}
+// utility poles and lamps
+for(let z=-70;z<=70;z+=24){
+ if(Math.abs(z)<17)continue;
+ cylinder(-10,4,z,.13,8,material(0x6b6254));
+ box(-9.4,7.7,z,1.1,.14,.3,material(0xf5e9bf));
+}
+function vending(x,z){
+ box(x,1,z,1.2,2,.8,material(0xe7e8e6));
+ box(x,1.1,z-.42,.9,1.25,.04,material(0x9b3940));
+ for(let i=0;i<3;i++)box(x-.3+i*.3,1.4,z-.46,.2,.3,.04,material(0xe6d9b6));
+}
+vending(-10,10);vending(12,-10);
+
+// Player: front faces -Z
+const player=new THREE.Group();scene.add(player);
+const body=new THREE.Mesh(new THREE.CapsuleGeometry(.4,.8,5,10),material(0x3279ae));
+body.position.y=1.05;body.castShadow=true;player.add(body);
+const head=new THREE.Mesh(new THREE.SphereGeometry(.37,16,16),material(0xf0c49b));
+head.position.y=1.88;head.castShadow=true;player.add(head);
+const hair=new THREE.Mesh(new THREE.SphereGeometry(.39,16,12,0,Math.PI*2,0,Math.PI/2),material(0x302a25));
+hair.position.y=2.04;player.add(hair);
+for(const x of [-.15,.15]){const eye=new THREE.Mesh(new THREE.SphereGeometry(.04,8,8),material(0x202020));eye.position.set(x,1.9,-.33);player.add(eye)}
+player.position.set(0,0,0);
+
+const spots=[];
+function spot(x,z,name,desc){
+ const marker=new THREE.Mesh(new THREE.SphereGeometry(.34,12,12),material(0xf3d06d));
+ marker.position.set(x,1,z);scene.add(marker);spots.push({x,z,name,desc,marker,found:false});
+}
+spot(-28,-24,'商店街','昔ながらの商店が並ぶ商店街。');
+spot(29,25,'喫茶店','落ち着いた雰囲気の喫茶店。');
+spot(26,-27,'中央公園','緑豊かな公園。ベンチもある。');
+spot(-42,36,'住宅街','静かな住宅街。');
+spot(48,-43,'駅前広場','人々が行き交う街の玄関口。');
+spot(-45,-48,'神社','木々に囲まれた小さな神社。');
+box(-45,.15,-48,12,.3,10,material(0xb3a58a));
+box(-45,1.2,-48,7,2,5,material(0x9c4141));
+box(-45,2.5,-48,10,.3,6,material(0x49342b));
+
+// Residents
+const npcs=[];
+for(let i=0;i<10;i++){
+ const n=new THREE.Group();
+ const torso=new THREE.Mesh(new THREE.CapsuleGeometry(.29,.58,4,8),material([0xc86c4c,0x537baf,0xc5a04d,0x8d7ba9][i%4]));
+ torso.position.y=.78;n.add(torso);
+ const h=new THREE.Mesh(new THREE.SphereGeometry(.29,12,12),material(0xe6b993));h.position.y=1.4;n.add(h);
+ n.position.set((Math.random()-.5)*100,0,(Math.random()-.5)*100);scene.add(n);npcs.push(n);
+}
+const keys={};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key.toLowerCase()==='e')interact()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+function blocked(x,z){
+ for(const b of buildings)if(Math.abs(x-b.x)<b.w/2+.55&&Math.abs(z-b.z)<b.d/2+.55)return true;
+ return false;
+}
+function show(title,text){
+ document.getElementById('mt').textContent=title;
+ document.getElementById('mb').textContent=text;
+ document.getElementById('message').style.display='block';
+ clearTimeout(window.msgTimer);
+ window.msgTimer=setTimeout(()=>document.getElementById('message').style.display='none',3000);
+}
+function interact(){
+ let closest=null,dist=3.5;
+ for(const s of spots){const d=Math.hypot(player.position.x-s.x,player.position.z-s.z);if(d<dist){closest=s;dist=d}}
+ if(closest){
+  closest.found=true;closest.marker.visible=false;
+  show(closest.name,closest.desc);
+  document.getElementById('progress').textContent='発見した場所：'+spots.filter(s=>s.found).length+' / 6';
+  return;
+ }
+ const npc=npcs.find(n=>n.position.distanceTo(player.position)<3);
+ if(npc)show('街の住民','こんにちは！街の探索を楽しんでいってください。');
+}
+
+const clock=new THREE.Clock();let walkCycle=0;
+function animate(){
+ requestAnimationFrame(animate);
+ const dt=Math.min(clock.getDelta(),.05);
+ let forward=0,side=0;
+ if(keys.w||keys.arrowup)forward++;
+ if(keys.s||keys.arrowdown)forward--;
+ if(keys.d||keys.arrowright)side++;
+ if(keys.a||keys.arrowleft)side--;
+ const moving=forward!==0||side!==0;
+ const speed=keys.shift?8:4.5;
+ if(moving){
+  const len=Math.hypot(forward,side);forward/=len;side/=len;
+  // Screen-up is north (-Z); movement is independent of camera rotation.
+  const dx=side*speed*dt,dz=-forward*speed*dt;
+  const nx=player.position.x+dx,nz=player.position.z+dz;
+  if(!blocked(nx,player.position.z))player.position.x=nx;
+  if(!blocked(player.position.x,nz))player.position.z=nz;
+  // Character faces the direction of travel.
+  player.rotation.y=Math.atan2(dx,-dz);
+  walkCycle+=dt*speed*2.4;
+  body.position.y=1.05+Math.abs(Math.sin(walkCycle))*.07;
+  head.position.y=1.88+Math.abs(Math.sin(walkCycle))*.035;
+ }else{body.position.y=1.05;head.position.y=1.88}
+
+ // Fixed camera: always behind the player's default north-facing direction.
+ // It follows position only; no mouse look and no rotation.
+ const cameraTarget=new THREE.Vector3(player.position.x,8.2,player.position.z+14);
+ camera.position.lerp(cameraTarget,1-Math.pow(.001,dt));
+ camera.lookAt(player.position.x,1.15,player.position.z);
+
+ for(const s of spots)if(!s.found)s.marker.position.y=1+Math.sin(clock.elapsedTime*2+s.x)*.17;
+ for(let i=0;i<npcs.length;i++)npcs[i].rotation.y+=Math.sin(clock.elapsedTime+i)*dt*.2;
+
+ const mins=(9*60+clock.elapsedTime*2)%1440;
+ document.getElementById('info').textContent='住宅街 | '+String(Math.floor(mins/60)).padStart(2,'0')+':'+String(Math.floor(mins%60)).padStart(2,'0');
+
+ const mc=document.getElementById('map').getContext('2d');
+ mc.fillStyle='#78966d';mc.fillRect(0,0,260,260);
+ mc.fillStyle='#555c60';mc.fillRect(0,118,260,24);mc.fillRect(118,0,24,260);
+ for(const b of buildings){mc.fillStyle='#c8bba7';mc.fillRect(130+b.x*1.25-b.w*.625,130+b.z*1.25-b.d*.625,b.w*1.25,b.d*1.25)}
+ mc.fillStyle='#f4d06d';
+ for(const s of spots)if(!s.found){mc.beginPath();mc.arc(130+s.x*1.25,130+s.z*1.25,4,0,Math.PI*2);mc.fill()}
+ mc.fillStyle='white';mc.beginPath();mc.arc(130+player.position.x*1.25,130+player.position.z*1.25,6,0,Math.PI*2);mc.fill();
+ renderer.render(scene,camera);
+}
+animate();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script>
+</body>
+</html>
