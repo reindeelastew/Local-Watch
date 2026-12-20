@@ -45,7 +45,7 @@ sun.position.set(-35,65,35);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048
 
 const material=c=>new THREE.MeshStandardMaterial({color:c,roughness:.9});
 function box(x,y,z,w,h,d,m){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;worldRoot.add(o);return o}
-function cylinder(x,y,z,r,h,m){const o=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,10),m);o.position.set(x,y,z);o.castShadow=true;scene.add(o);return o}
+function cylinder(x,y,z,r,h,m){const o=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,10),m);o.position.set(x,y,z);o.castShadow=true;worldRoot.add(o);return o}
 const ground=material(0x78966d),road=material(0x555c60),walk=material(0xbab6a9);
 box(0,-.35,0,180,.5,180,ground);
 // 5本ずつの道路を先に敷き、道路の間を街区として扱う。
@@ -236,8 +236,9 @@ async function loadRealMap(){
   };
   [...roadsData.features,...buildingsData.features].forEach(f=>collect(f.geometry?.coordinates));
   if(coords.length<4)throw new Error('地物が見つかりません');
-  const lons=coords.map(p=>p[0]),lats=coords.map(p=>p[1]);
-  const lon0=(Math.min(...lons)+Math.max(...lons))/2,lat0=(Math.min(...lats)+Math.max(...lats))/2;
+  let minLon=Infinity,maxLon=-Infinity,minLat=Infinity,maxLat=-Infinity;
+  for(const p of coords){minLon=Math.min(minLon,p[0]);maxLon=Math.max(maxLon,p[0]);minLat=Math.min(minLat,p[1]);maxLat=Math.max(maxLat,p[1]);}
+  const lon0=(minLon+maxLon)/2,lat0=(minLat+maxLat)/2;
   const project=([lon,lat])=>[(lon-lon0)*111320*Math.cos(lat0*Math.PI/180),-(lat-lat0)*110540];
   const bounds={minX:Infinity,maxX:-Infinity,minZ:Infinity,maxZ:-Infinity};
   const touch=p=>{bounds.minX=Math.min(bounds.minX,p[0]);bounds.maxX=Math.max(bounds.maxX,p[0]);bounds.minZ=Math.min(bounds.minZ,p[1]);bounds.maxZ=Math.max(bounds.maxZ,p[1]);};
@@ -260,7 +261,7 @@ async function loadRealMap(){
     if(len<.01)continue;
     const px=-dz/len*width/2,pz=dx/len*width/2,k=v.length/3;
     v.push(a[0]+px,y,a[1]+pz,a[0]-px,y,a[1]-pz,b[0]+px,y,b[1]+pz,b[0]-px,y,b[1]-pz);
-    idx.push(k,k+1,k+2,k+1,k+3,k+2);
+    idx.push(k,k+2,k+1,k+1,k+2,k+3);
    }
    if(!v.length)return;
    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.setIndex(idx);g.computeVertexNormals();
@@ -281,6 +282,8 @@ async function loadRealMap(){
   }
   if(!roadLines.length||!buildingFeatures.length)throw new Error('道路または建物のデータが空です');
   worldRoot.clear();buildings.length=0;spots.length=0;
+  const groundW=bounds.maxX-bounds.minX+50,groundD=bounds.maxZ-bounds.minZ+50;
+  box((bounds.minX+bounds.maxX)/2,-.38,(bounds.minZ+bounds.maxZ)/2,groundW,.5,groundD,material(0x78966d));
   for(const r of roadLines){drawStrip(r.pts,r.width+1.1,sideMat,.012);drawStrip(r.pts,r.width,roadMat,.035);}
   for(const item of buildingFeatures){
    const shape=new THREE.Shape();
@@ -367,7 +370,12 @@ function animate(){
  if(!realMap.enabled)for(const b of buildings){mc.fillStyle='#c8bba7';mc.fillRect(130+b.x*1.25-b.w*.625,130+b.z*1.25-b.d*.625,b.w*1.25,b.d*1.25)}
  mc.fillStyle='#f4d06d';
  for(const s of spots)if(!s.found){mc.beginPath();mc.arc(130+s.x*1.25,130+s.z*1.25,4,0,Math.PI*2);mc.fill()}
- mc.fillStyle='white';mc.beginPath();mc.arc(130+player.position.x*1.25,130+player.position.z*1.25,6,0,Math.PI*2);mc.fill();
+ mc.fillStyle='white';mc.beginPath();
+ if(realMap.enabled&&realMap.bounds){
+  const b=realMap.bounds,scale=236/Math.max(b.maxX-b.minX,b.maxZ-b.minZ,1);
+  mc.arc(12+(player.position.x-b.minX)*scale,12+(player.position.z-b.minZ)*scale,5,0,Math.PI*2);
+ }else mc.arc(130+player.position.x*1.25,130+player.position.z*1.25,6,0,Math.PI*2);
+ mc.fill();
  renderer.render(scene,camera);
 }
 animate();
