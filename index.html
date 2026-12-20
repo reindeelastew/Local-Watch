@@ -44,37 +44,85 @@ function box(x,y,z,w,h,d,m){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),
 function cylinder(x,y,z,r,h,m){const o=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,10),m);o.position.set(x,y,z);o.castShadow=true;scene.add(o);return o}
 const ground=material(0x78966d),road=material(0x555c60),walk=material(0xbab6a9);
 box(0,-.35,0,180,.5,180,ground);
-box(0,-.02,0,180,.12,14,road);box(0,-.02,0,14,.12,180,road);
-for(const s of [-1,1]){box(0,.03,s*8.8,180,.18,2.5,walk);box(s*8.8,.03,0,2.5,.18,180,walk)}
+// 5本ずつの道路を先に敷き、道路の間を街区として扱う。
+const streets=[-60,-30,0,30,60];
+for(const p of streets){
+ const width=p===0?10:7.5;
+ box(p,-.02,0,width,.12,180,road);
+ box(0,-.02,p,180,.12,width,road);
+ for(const s of [-1,1]){
+  box(p+s*(width/2+1.25),.035,0,2.5,.18,180,walk);
+  box(0,.035,p+s*(width/2+1.25),180,.18,2.5,walk);
+ }
+}
+// 中央の幹線道路だけに控えめなセンターラインを引く。
 const line=material(0xe5dfc7);
-for(let i=-85;i<85;i+=10){box(i,.05,0,3,.025,.13,line);box(0,.05,i,.13,.025,3,line)}
+for(let i=-86;i<86;i+=9){
+ box(i,.05,0,3,.025,.12,line);
+ box(0,.05,i,.12,.025,3,line);
+}
+// 交差点に横断歩道を配置。
+for(const x of streets)for(const z of streets){
+ for(let k=-3;k<=3;k++){
+  box(x+k*1.05,.055,z-5.8,.55,.025,1.8,line);
+  box(x-5.8,.055,z+k*1.05,1.8,.025,.55,line);
+ }
+}
 
 const buildings=[];
 const palette=[0xe4d8c2,0xc9b8a1,0xd5dcd7,0xe1c7ad,0xc0cbc6,0xe9dfcf];
 function building(x,z,w,d,h,color){
- box(x,h/2,z,w,h,d,material(color));
- box(x,h+.08,z,w+.25,.16,d+.25,material(0x57534d));
+ const wall=material(color),roof=material(0x51483f),glass=material(0x83b5c2);
+ box(x,h/2,z,w,h,d,wall);
+ // 日本の戸建てでよく見る切妻屋根。道路側へ軒を少し出す。
+ const roofA=box(x,h+.55,z-d*.22,w+.9,.28,d*.62,roof);roofA.rotation.x=-.42;
+ const roofB=box(x,h+.55,z+d*.22,w+.9,.28,d*.62,roof);roofB.rotation.x=.42;
+ box(x,h+.12,z,w+.55,.12,d+.55,material(0x665b50));
  buildings.push({x,z,w,d});
- const glass=material(0x83b5c2);
- for(let yy=1.25;yy<h-.4;yy+=1.7){
-  for(let xx=-w/2+1;xx<w/2-.6;xx+=2.2)box(x+xx,yy,z-d/2-.07,.9,.85,.08,glass);
-  for(let zz=-d/2+1;zz<d/2-.6;zz+=2.2)box(x-w/2-.07,yy,z+zz,.08,.85,.9,glass);
+ // 正面の窓・玄関・雨どい
+ for(let yy=1.15;yy<h-.3;yy+=1.65){
+  for(let xx=-w/2+.8;xx<w/2-.5;xx+=1.8){
+   box(x+xx,yy,z-d/2-.065,.78,.78,.07,glass);
+   box(x+xx,yy,z-d/2-.11,.045,.9,.035,material(0xeee8dc));
+  }
  }
- box(x,1,z-d/2-.1,1.25,2,.12,material(0x67503c));
+ box(x,1.05,z-d/2-.13,1.05,2.1,.16,material(0x67503c));
+ box(x-w/2-.08,h*.52,z,.12,h*.96,.12,material(0x77736b));
+ box(x+w/2+.08,h*.52,z,.12,h*.96,.12,material(0x77736b));
+ // 小さな室外機と玄関前の植栽
+ box(x+w*.34,.42,z-d/2-.35,.72,.72,.35,material(0xe5e3dc));
+ cylinder(x-w*.34,.55,z-d/2-.55,.28,1.1,material(0x6b8b58));
 }
-for(let x=-65;x<=65;x+=25)for(let z=-65;z<=65;z+=25){
- if(Math.abs(x)<18&&Math.abs(z)<18)continue;
- if(Math.random()<.16)continue;
- building(x,z,11+Math.random()*4,11+Math.random()*4,7+Math.random()*10,palette[Math.floor(Math.random()*palette.length)]);
+// 街区の中央に敷地を割り当てる。道路境界から十分に離した位置だけに建てる。
+const blockCenters=[-45,-15,15,45];
+const reserved=[
+ {x:-15,z:-15,r:11},{x:15,z:15,r:11},{x:15,z:-45,r:12},
+ {x:-45,z:15,r:10},{x:45,z:-45,r:10},{x:-45,z:-45,r:12}
+];
+function reservedLot(x,z){
+ return reserved.some(p=>Math.hypot(x-p.x,z-p.z)<p.r);
 }
-// small storefronts
-building(-28,-24,14,11,8,0xe8d3ad);
-building(29,25,13,12,10,0xd8d0bd);
+for(const bx of blockCenters)for(const bz of blockCenters){
+ for(const ox of [-6.4,6.4])for(const oz of [-6.4,6.4]){
+  const x=bx+ox,z=bz+oz;
+  if(reservedLot(x,z))continue;
+  const w=5.8+Math.random()*1.2,d=6.2+Math.random()*1.2,h=5.8+Math.random()*2.2;
+  building(x,z,w,d,h,palette[Math.floor(Math.random()*palette.length)]);
+  // 敷地の塀と門。建物の外周ではなく、敷地の道路側に置く。
+  box(x,.48,z+d/2+4.25,w+1,.9,.18,material(0xaaa69a));
+  box(x,.12,z+d/2+4.25,1.35,.24,.24,material(0x665d50));
+ }
+}
+// 商店街の店舗は住居より低く、看板と大きな店先窓を付ける。
+building(-15,-15,10,8,5.5,0xe8d3ad);
+building(15,15,9,8,6,0xd8d0bd);
+box(-15,3.1,-19.25,7,.65,.18,material(0x9a463c));
+box(15,3.3,10.75,6,.65,.18,material(0x315e68));
 
 // Park with trees
-box(26,.12,-27,17,.25,17,material(0x57915e));
+box(15,.12,-45,17,.25,17,material(0x57915e));
 for(let i=0;i<12;i++){
- const x=19+Math.random()*14,z=-34+Math.random()*14;
+ const x=8+Math.random()*14,z=-52+Math.random()*14;
  cylinder(x,1,z,.22,2,material(0x76543b));
  const crown=new THREE.Mesh(new THREE.SphereGeometry(1.5,9,8),material(0x367447));
  crown.position.set(x,3,z);crown.castShadow=true;scene.add(crown);
@@ -108,15 +156,15 @@ function spot(x,z,name,desc){
  const marker=new THREE.Mesh(new THREE.SphereGeometry(.34,12,12),material(0xf3d06d));
  marker.position.set(x,1,z);scene.add(marker);spots.push({x,z,name,desc,marker,found:false});
 }
-spot(-28,-24,'商店街','昔ながらの商店が並ぶ商店街。');
-spot(29,25,'喫茶店','落ち着いた雰囲気の喫茶店。');
-spot(26,-27,'中央公園','緑豊かな公園。ベンチもある。');
-spot(-42,36,'住宅街','静かな住宅街。');
-spot(48,-43,'駅前広場','人々が行き交う街の玄関口。');
-spot(-45,-48,'神社','木々に囲まれた小さな神社。');
-box(-45,.15,-48,12,.3,10,material(0xb3a58a));
-box(-45,1.2,-48,7,2,5,material(0x9c4141));
-box(-45,2.5,-48,10,.3,6,material(0x49342b));
+spot(-15,-15,'商店街','昔ながらの商店が並ぶ商店街。');
+spot(15,15,'喫茶店','落ち着いた雰囲気の喫茶店。');
+spot(15,-45,'中央公園','緑豊かな公園。ベンチもある。');
+spot(-45,15,'住宅街','静かな住宅街。');
+spot(45,-45,'駅前広場','人々が行き交う街の玄関口。');
+spot(-45,-45,'神社','木々に囲まれた小さな神社。');
+box(-45,.15,-45,12,.3,10,material(0xb3a58a));
+box(-45,1.2,-45,7,2,5,material(0x9c4141));
+box(-45,2.5,-45,10,.3,6,material(0x49342b));
 
 // Residents
 const npcs=[];
